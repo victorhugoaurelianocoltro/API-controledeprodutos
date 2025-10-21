@@ -2,9 +2,58 @@ const db = require('../database');
 
 // Listar todos os produtos
 const listarProdutos = (req, res) => {
-    const query = 'SELECT * FROM produtos ORDER BY criado_em DESC';
+    const { status } = req.query;
     
-    db.query(query, (err, rows) => {
+    let query = 'SELECT * FROM produtos';
+    const params = [];
+    
+    // Aplicar filtros baseados no parâmetro status
+    if (status) {
+        switch (status.toLowerCase()) {
+            case 'urgente':
+                // Filtrar produtos com prioridade Alta
+                query += ' WHERE prioridade = ?';
+                params.push('Alta');
+                break;
+                
+            case 'reparo':
+            case 'em-reparo':
+                // Filtrar produtos com status "Em andamento" ou "Aguardando peça"
+                query += ' WHERE status IN (?, ?)';
+                params.push('Em andamento', 'Aguardando peça');
+                break;
+                
+            case 'concluido-hoje':
+                // Filtrar produtos concluídos hoje
+                query += ' WHERE status = ? AND DATE(atualizado_em) = CURDATE()';
+                params.push('Concluído');
+                break;
+                
+            case 'pendente':
+                // Filtrar produtos pendentes
+                query += ' WHERE status = ?';
+                params.push('Pendente');
+                break;
+                
+            case 'concluido':
+                // Filtrar todos os produtos concluídos
+                query += ' WHERE status = ?';
+                params.push('Concluído');
+                break;
+                
+            default:
+                // Se o filtro não for reconhecido, retornar erro
+                return res.status(400).json({
+                    sucesso: false,
+                    erro: 'Filtro inválido',
+                    filtrosDisponiveis: ['urgente', 'reparo', 'concluido-hoje', 'pendente', 'concluido']
+                });
+        }
+    }
+    
+    query += ' ORDER BY criado_em DESC';
+    
+    db.query(query, params, (err, rows) => {
         if (err) {
             return res.status(500).json({ 
                 sucesso: false, 
@@ -16,6 +65,7 @@ const listarProdutos = (req, res) => {
         res.json({
             sucesso: true,
             total: rows.length,
+            filtroAplicado: status || 'nenhum',
             dados: rows
         });
     });
@@ -53,11 +103,11 @@ const buscarProdutoPorId = (req, res) => {
 const criarProduto = (req, res) => {
     const { cliente, telefone, produto, defeito, valor, entrada, entrega, status, prioridade, observacoes } = req.body;
     
-    // Validação básica
-    if (!cliente || !telefone || !produto || !defeito || !valor || !entrada || !entrega) {
+    // Validação básica - APENAS campos obrigatórios
+    if (!cliente || !telefone || !produto || !defeito || !entrada) {
         return res.status(400).json({ 
             sucesso: false, 
-            erro: 'Campos obrigatórios: cliente, telefone, produto, defeito, valor, entrada, entrega' 
+            erro: 'Campos obrigatórios: cliente, telefone, produto, defeito, entrada' 
         });
     }
     
@@ -71,12 +121,12 @@ const criarProduto = (req, res) => {
         telefone,
         produto,
         defeito,
-        valor,
+        valor || 0,
         entrada,
-        entrega,
-        status || 'Pendente',
+        entrega || null,
+        status || 'Em Reparo',
         prioridade || 'Normal',
-        observacoes || null
+        observacoes || ''
     ];
     
     db.query(query, params, (err, result) => {
